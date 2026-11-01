@@ -712,8 +712,18 @@ const blind = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ data: [{ id: "atlas-y" }] }));
 });
+// A 200 with an empty answer is the false positive that used to pass: the
+// endpoint accepted the request but never said it saw anything.
+const mute = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  if (req.url.includes("/chat/completions")) {
+    return res.end(JSON.stringify({ choices: [{ message: { content: "" } }] }));
+  }
+  res.end(JSON.stringify({ data: [{ id: "atlas-z" }] }));
+});
 await new Promise((done) => eyes.listen(0, "127.0.0.1", done));
 await new Promise((done) => blind.listen(0, "127.0.0.1", done));
+await new Promise((done) => mute.listen(0, "127.0.0.1", done));
 
 const panel = http.createServer(async (req, res) => {
   try { await handleRequest(req, res, ""); } catch (e) { res.writeHead(500); res.end(String(e)); }
@@ -733,21 +743,28 @@ const add = (port, name, model) => api("/api/providers/add", {
 });
 const withEyes = await add(eyes.address().port, "有眼睛", "atlas-x");
 const noEyes = await add(blind.address().port, "没眼睛", "atlas-y");
+const muteEyes = await add(mute.address().port, "哑巴", "atlas-z");
 const retest = await api("/api/vision", { id: withEyes.body.id });
+const plan = await (await fetch("http://127.0.0.1:" + panel.address().port + "/api/dsh/plan")).json();
 
 const find = (state, id) => state.providers.find((p) => p.id === id);
+const inputOf = (id) => plan.routes?.find((route) => route.id === id)?.inputs?.[0];
 const out = {
   eyesOk: withEyes.body.vision?.ok,
-  
-  
   eyesTypes: find(withEyes.body, withEyes.body.id)?.types,
+  eyesInput: inputOf(withEyes.body.id),
   blindOk: noEyes.body.vision?.ok,
   blindTypes: find(noEyes.body, noEyes.body.id)?.types,
   blindNote: noEyes.body.vision?.note,
+  blindInput: inputOf(noEyes.body.id),
+  muteOk: muteEyes.body.vision?.ok,
+  muteTypes: find(muteEyes.body, muteEyes.body.id)?.types,
+  muteNote: muteEyes.body.vision?.note,
+  muteInput: inputOf(muteEyes.body.id),
   retestOk: retest.body.ok,
   retestNote: retest.body.note,
 };
-eyes.close(); blind.close(); panel.close();
+eyes.close(); blind.close(); mute.close(); panel.close();
 console.log("VISION " + JSON.stringify(out));
 `;
 
@@ -768,10 +785,17 @@ test("vision is proven by a real image call, not by the model name", () => {
   try {
     assert.equal(out.eyesOk, true);
     assert.deepEqual(out.eyesTypes, ["llm", "vision"]);
+    assert.deepEqual(out.eyesInput, ["text", "image"], "a proven image model is declared to DSH");
 
     assert.equal(out.blindOk, false);
     assert.deepEqual(out.blindTypes, ["llm"]);
     assert.match(out.blindNote, /image input/);
+    assert.equal(out.blindInput, null, "a text-only model is not declared as vision");
+
+    assert.equal(out.muteOk, false, "HTTP 200 with no answer is not proof");
+    assert.deepEqual(out.muteTypes, ["llm"]);
+    assert.match(out.muteNote, /没有返回文字/);
+    assert.equal(out.muteInput, null);
 
     assert.equal(out.retestOk, true);
     assert.equal(out.retestNote, "红色");
