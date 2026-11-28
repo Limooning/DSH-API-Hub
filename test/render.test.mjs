@@ -71,7 +71,9 @@ function loadPanel() {
     if (name === 'react') return React;
     throw new Error('unexpected require: ' + name);
   });
-  return mod.__components ?? {};
+  // The panel's own test hooks sit on the module, not inside __components: hand
+  // them to the tests that need the pure helpers too.
+  return { ...(mod.__components ?? {}), __visionBatchIds: mod.__visionBatchIds, __baseCandidates: mod.__baseCandidates };
 }
 
 const PROVIDER = {
@@ -121,6 +123,7 @@ test('every exported component renders without throwing', () => {
     TagChip: () => C.TagChip({ tag: '生图', label: '生图 3', style: {}, onFilter() {}, onRename: async () => '' }),
     'TagChip without actions': () => C.TagChip({ tag: '生图', label: '生图', style: {} }),
     ImportModelsDialog: () => C.ImportModelsDialog({ base: 'http://127.0.0.1:1', onClose() {}, onNotice() {}, onImported() {} }),
+    ModelDialog: () => C.ModelDialog({ provider: PROVIDER, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }),
     EmptyState: () => C.EmptyState({ title: '空', hint: '还没有东西' }),
   };
   for (const [label, render] of Object.entries(cases)) {
@@ -153,6 +156,24 @@ test('the 视觉 chip names the models that proved they read pictures', () => {
 
   const guessed = chip(null);
   assert.match(String(guessed.props.title), /按模型名推断/, '没实测时说明只是推断');
+  assert.match(String(guessed.props.style.border), /dashed/, '只有模型名时标签画虚线');
+  assert.match(String(proven.props.style.border), /solid/, '实测过的标签是实线');
+});
+
+test('one click only spends requests on models that still have no verdict', () => {
+  const C = loadPanel();
+  const models = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }];
+  const picked = new Set(['a', 'b', 'c', 'd']);
+  const vision = {
+    a: { ok: true, source: 'probe', probe: 2 },
+    b: { ok: false, source: 'probe', probe: 2 },
+    c: { ok: true, source: 'manual' },
+    d: { ok: false, source: 'manual' },
+  };
+  assert.deepEqual(C.__visionBatchIds(models, picked, vision), ['b'],
+    '实测失败的才重测，手动标记的不碰，没勾的不测');
+  assert.deepEqual(C.__visionBatchIds(models, picked, {}), ['a', 'b', 'c', 'd'],
+    '一次都没测过的都要测');
 });
 
 test('the balance button follows what the endpoint declares', () => {
