@@ -1423,3 +1423,94 @@ test("a models YAML pastes straight into the panel", () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+// 中转站大多只照 OpenAI 的计费口径报两个数:总额度和已用量。余额得相减才拿得到,
+// 而「这条接口没有余额可查」和「余额查出来是零」在面板上是两件事。
+const BALANCE = `
+import http from "node:http";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { handleRequest } from ${JSON.stringify(SERVER_URL)};
+
+const home = process.env.USERPROFILE || process.env.HOME;
+const NL = String.fromCharCode(10);
+mkdirSync(join(home, ".dsh", "api-hub"), { recursive: true });
+writeFileSync(join(home, ".dsh", ".credentials.yaml"), ["version: 1", "refs:", "  RELAY_KEY: sk-relay-000000000001", "records:", ""].join(NL), "utf8");
+
+// 只报总额度和已用量的上游,和 One-API / New-API 一样。
+const upstream = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  if (req.url.startsWith("/dashboard/billing/subscription")) {
+    res.end(JSON.stringify({ hard_limit_usd: 90.608424 }));
+    return;
+  }
+  if (req.url.startsWith("/dashboard/billing/usage")) {
+    res.end(JSON.stringify({ total_usage: 5886.8222 }));
+    return;
+  }
+  res.end(JSON.stringify({ error: "unexpected " + req.url }));
+});
+await new Promise((done) => upstream.listen(0, "127.0.0.1", done));
+const relayBase = "http://127.0.0.1:" + upstream.address().port;
+
+writeFileSync(join(home, ".dsh", "api-hub", "providers.json"), JSON.stringify({
+  version: 1,
+  defaults: { llm: null, image: null },
+  providers: [{
+    id: "relay", name: "中转", kind: "llm", enabled: true, baseURL: relayBase,
+    test: { method: "GET", path: "/models" },
+    keySource: { type: "dsh-credentials", ref: "RELAY_KEY" },
+    balance: {
+      method: "GET", path: "/dashboard/billing/subscription", extract: ["hard_limit_usd"],
+      minus: { method: "GET", path: "/dashboard/billing/usage", extract: ["total_usage"], scale: 0.01 },
+      currency: "USD", label: "剩余额度",
+    },
+  }, {
+    id: "plain", name: "没余额接口", kind: "llm", enabled: true, baseURL: relayBase,
+    test: { method: "GET", path: "/models" },
+    keySource: { type: "dsh-credentials", ref: "RELAY_KEY" },
+  }],
+}), "utf8");
+
+const panel = http.createServer(async (req, res) => {
+  try { await handleRequest(req, res, ""); } catch (e) { res.writeHead(500); res.end(String(e)); }
+});
+await new Promise((done) => panel.listen(0, "127.0.0.1", done));
+const call = (path) => fetch("http://127.0.0.1:" + panel.address().port + path).then(async (r) => ({ code: r.status, body: await r.text() }));
+
+const relay = await call("/api/balance?id=relay");
+const plain = await call("/api/balance?id=plain");
+const state = await call("/api/state");
+upstream.close();
+panel.close();
+console.log("BALANCE " + JSON.stringify({ relay, plain, state }));
+`;
+
+test("a relay's balance is its limit minus its usage, and an endpoint without one says so", () => {
+  const { home, out } = probeInFreshHome(BALANCE, "BALANCE");
+  try {
+    const relay = JSON.parse(out.relay.body);
+    assert.equal(out.relay.code, 200);
+    assert.equal(relay.ok, true);
+    assert.equal(relay.currency, "USD");
+    assert.equal(relay.label, "剩余额度");
+    // 总额度照原样带出来,面板的悬停要用它写清口径。
+    assert.equal(relay.total, 90.608424);
+    assert.ok(Math.abs(relay.used - 58.868222) < 1e-9, "已用量按分换算成美元");
+    assert.ok(Math.abs(relay.amount - 31.740202) < 1e-6, "余额是减出来的");
+
+    const plain = JSON.parse(out.plain.body);
+    assert.equal(out.plain.code, 200);
+    assert.equal(plain.ok, false);
+    assert.equal(plain.unsupported, true);
+    assert.match(plain.error, /没有余额查询接口/);
+
+    // 卡片靠这个布尔位决定按钮是禁用还是能点。
+    assert.deepEqual(JSON.parse(out.state.body).providers.map((p) => [p.id, p.balance]), [
+      ["relay", true],
+      ["plain", false],
+    ]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

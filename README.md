@@ -64,7 +64,7 @@ dsh plugin --profile desktop remove dsh-api-hub
 - Key 掩码显示在卡片上，**双击就地改**：粘贴后 `Enter` 保存，`Esc` 取消；失败时输入框保留并显示服务端原话
 - `.toml` / `.env` 里的 Key 只读不写，会提示你直接改原文件
 - **测试连接**：用真 Key 请求一次模型目录，显示状态码 / 耗时 / 模型数
-- **查余额**：按 `balance` 配置查询；没有余额接口的服务商显示 `—`，不编造数字
+- **查余额**：按 `balance` 配置查询；没有余额接口的服务商按钮禁用、悬停写明原因，不编造数字。中转站（One-API / New-API 口径）只报总额度和已用量，配 `balance.minus` 减一次才是余额
 
 **模型与默认**
 
@@ -237,7 +237,26 @@ DSH 的设置页导航图标按分区 id **硬编码**，第三方分区一律�
 | `selectedModels` | 允许调用的模型 id；不写 = 全部 |
 | `defaultModel` | 默认模型，必须在 `selectedModels` 里 |
 | `balance` | 余额查询，`extract` 是从响应 JSON 取值的路径 |
+| `balance.minus` | 余额是减出来的才写：另一个请求 + `extract` + `scale`，`amount = 第一节取到的数 − 第二节取到的数 × scale` |
 | `modelsCache` | 拉取模型后的缓存（面板自动写入） |
+
+One-API / New-API 口径的中转站（88API 这类）只给总额度和已用量，已用量的单位是分：
+
+```json
+"balance": {
+  "method": "GET",
+  "path": "/dashboard/billing/subscription",
+  "extract": ["hard_limit_usd"],
+  "minus": {
+    "method": "GET",
+    "path": "/dashboard/billing/usage",
+    "extract": ["total_usage"],
+    "scale": 0.01
+  },
+  "currency": "USD",
+  "label": "剩余额度"
+}
+```
 
 ## 开发
 

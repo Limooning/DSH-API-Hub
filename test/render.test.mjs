@@ -128,3 +128,34 @@ test('every exported component renders without throwing', () => {
   }
   assert.ok(C.ApiHubPanel, 'ApiHubPanel is exported');
 });
+
+// 没有余额接口的接口卡片不该摆一个永远点不动的「查余额」:按钮禁用,原因写在
+// 悬停里。有余额的接口拿到结果后,数字和口径一起出现在徽章上。
+test('the balance button follows what the endpoint declares', () => {
+  const C = loadPanel();
+  const walk = (node, into = []) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
+    if (!node || typeof node !== 'object') return into;
+    into.push(node);
+    walk(node.props && node.props.children, into);
+    return into;
+  };
+  const button = (provider, balances) => walk(C.ProviderCard({ provider, balances }))
+    .find((node) => node.type === 'button' && node.props.children === '查余额');
+
+  const off = button({ ...PROVIDER, balance: false }, {});
+  assert.ok(off, '卡片上还有「查余额」按钮');
+  assert.equal(off.props.disabled, true, '没有余额接口时禁用');
+  assert.match(String(off.props.title), /没有余额查询接口/);
+
+  const on = button({ ...PROVIDER, balance: true }, {});
+  assert.equal(on.props.disabled, false, '有余额接口时能点');
+
+  const filled = walk(C.ProviderCard({
+    provider: { ...PROVIDER, balance: true },
+    balances: { demo: { ok: true, amount: 31.74, currency: 'USD', label: '剩余额度', total: 90.61, used: 58.87 } },
+  })).find((node) => node.type === 'span' && node.props.children === '$31.74');
+  assert.ok(filled, '徽章显示减出来的余额');
+  assert.match(String(filled.props.title), /总额度/);
+  assert.match(String(filled.props.title), /已用/);
+});
