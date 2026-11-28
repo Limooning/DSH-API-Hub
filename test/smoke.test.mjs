@@ -721,9 +721,20 @@ const mute = http.createServer((req, res) => {
   }
   res.end(JSON.stringify({ data: [{ id: "atlas-z" }] }));
 });
+// Two chat models on one endpoint, both able to read pictures. A verdict
+// belongs to the model that gave it, so probing the second one must keep the
+// first.
+const duoServer = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  if (req.url.includes("/chat/completions")) {
+    return res.end(JSON.stringify({ choices: [{ message: { content: "红色" } }] }));
+  }
+  res.end(JSON.stringify({ data: [{ id: "atlas-p" }, { id: "atlas-q" }] }));
+});
 await new Promise((done) => eyes.listen(0, "127.0.0.1", done));
 await new Promise((done) => blind.listen(0, "127.0.0.1", done));
 await new Promise((done) => mute.listen(0, "127.0.0.1", done));
+await new Promise((done) => duoServer.listen(0, "127.0.0.1", done));
 
 const panel = http.createServer(async (req, res) => {
   try { await handleRequest(req, res, ""); } catch (e) { res.writeHead(500); res.end(String(e)); }
@@ -745,10 +756,26 @@ const withEyes = await add(eyes.address().port, "有眼睛", "atlas-x");
 const noEyes = await add(blind.address().port, "没眼睛", "atlas-y");
 const muteEyes = await add(mute.address().port, "哑巴", "atlas-z");
 const retest = await api("/api/vision", { id: withEyes.body.id });
-const plan = await (await fetch("http://127.0.0.1:" + panel.address().port + "/api/dsh/plan")).json();
+const planPath = "http://127.0.0.1:" + panel.address().port + "/api/dsh/plan";
+const plan = await (await fetch(planPath)).json();
 
 const find = (state, id) => state.providers.find((p) => p.id === id);
 const inputOf = (id) => plan.routes?.find((route) => route.id === id)?.inputs?.[0];
+
+// One endpoint, two models that both answered: the second probe must not erase
+// the first verdict.
+const duo = await api("/api/providers/add", {
+  baseURL: "http://127.0.0.1:" + duoServer.address().port + "/v1", key: "sk-atlas-duo", name: "两个眼睛",
+  models: [{ id: "atlas-p" }, { id: "atlas-q" }], selected: ["atlas-p", "atlas-q"], defaultModel: "atlas-p",
+});
+const second = await api("/api/vision", { id: duo.body.id, model: "atlas-q" });
+// A failed probe is not the last word: the user can mark a model by hand, and a
+// later probe must not silently undo that.
+const forced = await api("/api/vision", { id: noEyes.body.id, model: "atlas-y", mode: "on" });
+const kept = await api("/api/vision", { id: noEyes.body.id, model: "atlas-y" });
+const plan2 = await (await fetch(planPath)).json();
+const inputsOf = (id) => plan2.routes?.find((route) => route.id === id)?.inputs;
+
 const out = {
   eyesOk: withEyes.body.vision?.ok,
   eyesTypes: find(withEyes.body, withEyes.body.id)?.types,
@@ -763,8 +790,16 @@ const out = {
   muteInput: inputOf(muteEyes.body.id),
   retestOk: retest.body.ok,
   retestNote: retest.body.note,
+  duoInputs: inputsOf(duo.body.id),
+  duoTypes: find(second.body, duo.body.id)?.types,
+  secondOk: second.body.ok,
+  forcedOk: forced.body.ok,
+  forcedSource: forced.body.source,
+  forcedInput: inputsOf(noEyes.body.id)?.[0],
+  keptOk: kept.body.ok,
+  keptNote: kept.body.note,
 };
-eyes.close(); blind.close(); mute.close(); panel.close();
+eyes.close(); blind.close(); mute.close(); duoServer.close(); panel.close();
 console.log("VISION " + JSON.stringify(out));
 `;
 
@@ -799,6 +834,19 @@ test("vision is proven by a real image call, not by the model name", () => {
 
     assert.equal(out.retestOk, true);
     assert.equal(out.retestNote, "红色");
+
+    // Two models, one endpoint, both proven: the second probe keeps the first.
+    assert.equal(out.secondOk, true);
+    assert.ok(out.duoTypes.includes("vision"));
+    assert.deepEqual(out.duoInputs, [["text", "image"], ["text", "image"]], "both proven models are declared to DSH");
+
+    // A model the probe could not reach can be marked by hand, and the plan
+    // follows the mark; probing again must not quietly undo it.
+    assert.equal(out.forcedOk, true);
+    assert.equal(out.forcedSource, "manual");
+    assert.deepEqual(out.forcedInput, ["text", "image"], "a hand-marked model is declared to DSH");
+    assert.equal(out.keptOk, true, "a later probe keeps the manual verdict");
+    assert.match(out.keptNote, /手动标记/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

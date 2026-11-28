@@ -131,6 +131,30 @@ test('every exported component renders without throwing', () => {
 
 // 没有余额接口的接口卡片不该摆一个永远点不动的「查余额」:按钮禁用,原因写在
 // 悬停里。有余额的接口拿到结果后,数字和口径一起出现在徽章上。
+// 视觉 这个标签凭什么出现:实测、手动标记,还是只有模型名。悬停里要说清楚,
+// 而且列的是全部被认定能读图的模型,不是默认那一个。
+test('the 视觉 chip names the models that proved they read pictures', () => {
+  const C = loadPanel();
+  const walk = (node, into = []) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
+    if (!node || typeof node !== 'object') return into;
+    into.push(node);
+    walk(node.props && node.props.children, into);
+    return into;
+  };
+  const chip = (vision) => walk(C.ProviderCard({
+    provider: { ...PROVIDER, tag: '文本 · 视觉', types: ['llm', 'vision'], vision },
+    balances: {},
+  })).find((node) => node.type === 'span' && node.props.children === '视觉');
+
+  const proven = chip({ tested: true, ok: true, model: 'gpt-6.2-astra', models: { 'gpt-6.2-astra': { ok: true, source: 'probe', probe: 2 } } });
+  assert.ok(proven, '卡片上还有「视觉」这一个标签');
+  assert.match(String(proven.props.title), /gpt-6\.2-astra/, '悬停里点名实测过的模型');
+
+  const guessed = chip(null);
+  assert.match(String(guessed.props.title), /按模型名推断/, '没实测时说明只是推断');
+});
+
 test('the balance button follows what the endpoint declares', () => {
   const C = loadPanel();
   const walk = (node, into = []) => {
