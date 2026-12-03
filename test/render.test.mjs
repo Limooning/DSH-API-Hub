@@ -124,6 +124,11 @@ test('every exported component renders without throwing', () => {
     'TagChip without actions': () => C.TagChip({ tag: '生图', label: '生图', style: {} }),
     ImportModelsDialog: () => C.ImportModelsDialog({ base: 'http://127.0.0.1:1', onClose() {}, onNotice() {}, onImported() {} }),
     ModelDialog: () => C.ModelDialog({ provider: PROVIDER, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }),
+    ProviderEditorDialog: () => C.ProviderEditorDialog({ base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }),
+    'ProviderEditorDialog editing a provider that never answered': () => C.ProviderEditorDialog({
+      provider: { ...PROVIDER, baseURL: 'https://image.aijws.com/v1', proxy: 'http://127.0.0.1:7890', defaultModel: null, selectedModels: null, cachedModels: [] },
+      base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {},
+    }),
     EmptyState: () => C.EmptyState({ title: '空', hint: '还没有东西' }),
   };
   for (const [label, render] of Object.entries(cases)) {
