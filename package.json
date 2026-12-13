@@ -1,6 +1,6 @@
 {
   "name": "dsh-api-hub",
-  "version": "0.11.9",
+  "version": "0.11.10",
   "description": "API Hub — manage and call local API providers (keys, models, balances) and skills from inside DeepSeek Harness",
   "type": "module",
   "main": "lib/index.js",
@@ -14,7 +14,7 @@
     "url": "https://github.com/Limooning/DSH-API-Hub/issues"
   },
   "engines": {
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": "^0.3.0-rc.1"
   },
   "scripts": {
     "test": "node --test test/smoke.test.mjs test/render.test.mjs",
@@ -58,7 +58,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.5"
+    "@deepseek-ai/cordis": "~4.2.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

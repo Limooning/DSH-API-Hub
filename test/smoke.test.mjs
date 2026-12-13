@@ -1046,12 +1046,13 @@ test("the host half hands the credential service to the backend", async () => {
   const hostUrl = pathToFileURL(fileURLToPath(new URL("../lib/index.js", import.meta.url))).href + "?host=" + Date.now();
   const { apply } = await import(hostUrl);
   let handler = null;
+  let routeAuth = null;
   const ctx = {
     inject(names, callback) {
       const host = {};
       if (names.includes("webServer")) {
         host.webServer = {
-          register(route) { handler = route.handler; return () => {}; },
+          register(route) { handler = route.handler; routeAuth = route.auth; return () => {}; },
           getOrigin: () => "http://127.0.0.1:1",
         };
       }
@@ -1066,6 +1067,7 @@ test("the host half hands the credential service to the backend", async () => {
   };
   apply(ctx);
   assert.ok(handler, "the panel routes were never mounted");
+  assert.equal(routeAuth, "required", "panel routes require an authenticated DSH connection");
 
   const res = { code: 0, body: "", writeHead(code) { this.code = code; }, end(body) { this.body = body; } };
   await handler({ method: "GET", url: "/api-hub/api/health", headers: {}, on() { return this; } }, res);
@@ -1309,6 +1311,11 @@ test("the declared DSH range reads the same way DSH reads it", async () => {
   assert.equal(satisfiesRange("0.3.0-rc.1", range), false);
   assert.equal(satisfiesRange("0.3.0", range), false);
   assert.equal(satisfiesRange("0.1.9", range), false);
+  const current = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).engines.dsh;
+  assert.equal(satisfiesRange("0.3.0-rc.1", current), true);
+  assert.equal(satisfiesRange("0.3.0", current), true);
+  assert.equal(satisfiesRange("0.4.0", current), false);
+  assert.equal(satisfiesRange("0.2.2", current), false);
   // Caret keeps the leftmost non-zero part; tilde keeps major and minor.
   assert.equal(satisfiesRange("0.3.0", "^0.2.1"), false);
   assert.equal(satisfiesRange("0.2.5", "^0.2.1"), true);

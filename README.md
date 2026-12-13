@@ -24,24 +24,24 @@
 
 ## 安装
 
-`dsh plugin` 会把包装进 profile，并自动把包名登记到该 profile 的 `dsh.profile.bundles`：
+### Windows 桌面版
+
+1. 先启动一次 DeepSeek Harness 桌面版，确认版本符合下方兼容范围，然后退出应用。
+2. 从 [GitHub Releases](https://github.com/Limooning/DSH-API-Hub/releases/latest) 下载 `Setup.exe` 结尾的附件，双击并选择已安装的 `DeepSeek Harness.exe`。
+3. 核对路径后确认安装。安装器调用所选应用自带的 CLI，把内嵌插件包安装到当前用户的 desktop profile。重新打开应用，在侧栏选择 API Hub。
+
+安装器依赖 Windows .NET Framework 4.8。插件包保存在 `%LOCALAPPDATA%\DSH-API-Hub\packages`，后续更新可能仍需该文件。安装可能需要联网。仅提取时使用 `安装器.exe --extract <新文件路径.tgz>`。
+
+### 命令行
+
+已有 DSH CLI 的用户可以直接安装同一 Release 中的 `.tgz` 附件：
 
 ```powershell
-dsh plugin --profile desktop add dsh-api-hub          # 从 npm
-dsh plugin --profile desktop add C:\path\dsh-api-hub-<版本>.tgz   # 从 Release 附件
-dsh plugin --profile desktop add link:C:\path\to\DSH-API-Hub      # 从源码，改动即时生效
-```
-
-装完**重启 DSH**，左侧边栏「插件」下方出现 **API Hub**。Windows / macOS 命令相同，只有路径写法不同。
-
-卸载：
-
-```powershell
+dsh plugin --profile desktop add <插件包的完整路径>
 dsh plugin --profile desktop remove dsh-api-hub
-# 若 profile 的 dsh.profile.bundles 里仍留着 "dsh-api-hub"，手动删掉再重启
 ```
 
-不用 CLI 的话：`cd ~/.dsh/profiles/desktop`，`pnpm add link:<仓库路径>`（或 `pnpm add <tgz 路径>`），把 `"dsh-api-hub"` 加进该 profile `package.json` 的 `dsh.profile.bundles`，重启。
+第一条安装，第二条卸载。源码开发可使用 `dsh plugin --profile desktop add link:<仓库路径>`。
 
 ## 三分钟上手
 
@@ -157,24 +157,9 @@ DSH 默认按自己的模型目录判断某个模型能不能收图。目录里�
 
 ### 兼容范围
 
-`package.json` 声明了 `engines.dsh`：
+本版面向 DSH `^0.3.0-rc.1` 和 Cordis 4.2。旧版 DSH 请在 Releases 选择兼容的历史版本。面板页头显示宿主和插件版本。
 
-```json
-"engines": { "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
-```
-
-DSH 安装时会拿它和运行时版本比对，不满足直接拒绝安装（`incompatible-version`），不会先装进去再出问题。所以这个范围写保守：只在真的对着新版跑过之后才放宽。
-
-面板页头右上角显示 `DSH <版本> · v<插件版本>`，悬停可看声明的范围；对不上时页头下方出一条红字，而不是让接口悄悄调不通。数据来自 `/api/health` 的 `plugin` 与 `dsh` 字段（`dsh.version` 为 `null` 表示当前环境读不到，此时不报警）。
-
-发布前和每周一 CI 都会跑：
-
-```powershell
-npm run check:dsh
-# ok: @deepseek-ai/dsh@<版本> satisfies engines.dsh ">=0.2.1-rc.2 <0.3.0-0"
-```
-
-它去 registry 取 `@deepseek-ai/dsh` 的 `latest`，用与 DSH 同一套规则比对：落在范围外就以非零退出码失败（提示先手工装新版试一遍再放宽）；网络不通只警告，不判红。
+`npm run check:dsh -- --version <宿主版本>` 离线核对指定版本。`npm run check:dsh` 单独检查 npm 的 latest 标签，可能与桌面预览版不同。
 
 ### 主题
 
@@ -316,7 +301,7 @@ assets/icon.svg             枢纽标记（纯色，跟随主题）
 - **视觉能力要实测，不读模型名**：同一家族可能有的能看图、有的不能；换 Key / 代理 / 模型后建议重测。只有实测通过的那一个模型会向 DSH 声明 `input`，同接口其它模型仍按 DSH 目录判断
 - **没有配置 schema**：刷新间隔等仍是代码里的常量，未接入 `cordis.patch.yml` 的 `config`
 - **依赖 `webServer` 服务**：拿不到该服务时面板无法工作，不会退化成子进程
-- **本地回环、无鉴权**：只挂在 `127.0.0.1` 上，外部机器连不上；但同一浏览器里的网页能读 `/api-hub/api/*` 的响应（CORS 通配）。不要把 DSH 绑到 `0.0.0.0` 后暴露在不可信网络里——那种场景需要额外的 token 校验，目前没有
+- **访问权限**：面板路由要求 DSH 登录认证。仅在可信环境中使用，妥善保管本机数据和表单草稿。
 - **只在 Windows 上实测过**：代码无平台分支，macOS 未验证
 
 遇到「面板打不开 / 显示找不到面板服务」，见 [故障排查](docs/troubleshooting.md)。

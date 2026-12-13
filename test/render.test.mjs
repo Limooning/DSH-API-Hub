@@ -10,7 +10,7 @@ import vm from 'node:vm';
 
 const bundle = fileURLToPath(new URL('../lib/client.js', import.meta.url));
 
-function loadPanel() {
+function loadPanel(documentOverride) {
   const h = (type, props, ...children) => ({
     type,
     props: { ...(props ?? {}), children: children.length === 1 ? children[0] : children },
@@ -62,6 +62,7 @@ function loadPanel() {
     structuredClone,
     queueMicrotask,
   };
+  if (documentOverride) sandbox.document = documentOverride;
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
 
@@ -73,8 +74,33 @@ function loadPanel() {
   });
   // The panel's own test hooks sit on the module, not inside __components: hand
   // them to the tests that need the pure helpers too.
-  return { ...(mod.__components ?? {}), __visionBatchIds: mod.__visionBatchIds, __baseCandidates: mod.__baseCandidates };
+  return { apply: mod.apply, ...(mod.__components ?? {}), __visionBatchIds: mod.__visionBatchIds, __baseCandidates: mod.__baseCandidates };
 }
+
+test('client styles follow plugin activation and disposal', () => {
+  const nodes = new Map();
+  const document = {
+    getElementById: (id) => nodes.get(id),
+    createElement: () => {
+      const node = { id: '', textContent: '', remove() { if (nodes.get(node.id) === node) nodes.delete(node.id); } };
+      return node;
+    },
+    head: { appendChild(node) { nodes.set(node.id, node); } },
+  };
+  const panel = loadPanel(document);
+  assert.equal(nodes.size, 0);
+  const cleanup = [];
+  const ctx = { effect(run) { cleanup.push(run()); }, slots: { inject(name, run) { run(); }, register() {} } };
+  panel.apply(ctx);
+  assert.equal(nodes.size, 1);
+  assert.ok(nodes.get('api-hub-ui-style').textContent.length > 0);
+  panel.apply(ctx);
+  assert.equal(nodes.size, 1);
+  cleanup[0]();
+  assert.equal(nodes.size, 1);
+  cleanup[1]();
+  assert.equal(nodes.size, 0);
+});
 
 const PROVIDER = {
   id: 'demo',

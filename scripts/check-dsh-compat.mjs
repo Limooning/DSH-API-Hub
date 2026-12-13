@@ -7,7 +7,7 @@
 // (after the plugin was actually tried against the new build) instead of after
 // a failed install.
 //
-// Usage: node scripts/check-dsh-compat.mjs [--registry <url>] [--json]
+// Usage: node scripts/check-dsh-compat.mjs [--version <version>] [--registry <url>] [--json]
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -28,6 +28,17 @@ const fail = (message, extra = {}) => {
 };
 
 if (!range) fail('package.json has no engines.dsh, so DSH cannot refuse an incompatible build');
+
+const versionFlag = args.indexOf('--version');
+if (versionFlag >= 0) {
+  const version = args[versionFlag + 1];
+  if (!version || version.startsWith('--')) fail('--version requires a DSH version');
+  const ok = satisfiesRange(version, range) === true;
+  const report = { ok, range, version, plugin: manifest.version };
+  if (!ok) fail(`DSH ${version} is outside engines.dsh ${range}`, report);
+  console.log(asJson ? JSON.stringify(report) : `ok: DSH ${version} satisfies ${range}`);
+  process.exit(0);
+}
 
 let meta;
 try {

@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,28 +26,33 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Check syntax
+        shell: bash
         run: |
           node --check lib/server.mjs
           node --check lib/index.js
           node --check lib/client.js
 
-      - name: Pack the plugin
+      - name: Test and build Windows installer
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          mkdir -p dist
-          npm pack --pack-destination dist
-          ls -l dist
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/build-setup.ps1
+          if ("v$((Get-Content package.json -Raw | ConvertFrom-Json).version)" -ne $env:TAG) { throw "Tag mismatch" }
 
       - name: Publish the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" dist/*.tgz \
+          gh release create "$TAG" dist/*.tgz dist/*.exe \
             --title "$TAG" \
             --latest \
             --generate-notes \
-            --notes "Install: \`pnpm add <the .tgz asset>\` from this release, or \`pnpm add link:<repository path>\`." \
-            || { gh release upload "$TAG" dist/*.tgz --clobber && gh release edit "$TAG" --latest; }
+            --notes 'Windows: run Setup.exe and select your installed DeepSeek Harness.exe. Requires DSH ^0.3.0-rc.1. The tgz is also available for CLI installation.' || { gh release upload "$TAG" dist/*.tgz dist/*.exe --clobber && gh release edit "$TAG" --latest; }
