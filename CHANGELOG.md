@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.11
+
+- 卡片直接显示完整 API Key，可复制和修改。
+- 编辑接口时 Key 输入框预填当前完整 Key，打开即可查看和修改。
+- 服务端 `providerView` 增加 `key` 字段供前端显示。
+
 本文件记录用户可见的变更。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 每个版本都打了 tag，可用 `git show v0.4.0` 查看当时的完整代码。
 

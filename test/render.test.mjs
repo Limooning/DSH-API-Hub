@@ -235,3 +235,22 @@ test('the balance button follows what the endpoint declares', () => {
   assert.match(String(filled.props.title), /总额度/);
   assert.match(String(filled.props.title), /已用/);
 });
+
+test('provider key shows in full on the card and prefilled in the editor', () => {
+  const C = loadPanel();
+  const walk = (node, into = []) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
+    if (!node || typeof node !== 'object') return into;
+    into.push(node);
+    walk(node.props && node.props.children, into);
+    return into;
+  };
+  const fullKey = 'sk-demo-full-key-1234567890';
+  const card = C.ProviderCard({ provider: { ...PROVIDER, key: fullKey, keyMasked: 'sk-ab…cd12' }, balances: {} });
+  const nodes = walk(card);
+  assert.ok(nodes.some((n) => n.type === 'span' && n.props && n.props.children === fullKey), 'card shows the full key');
+  assert.equal(nodes.some((n) => n.type === 'span' && n.props && n.props.children === PROVIDER.keyMasked), false);
+  const editor = C.ProviderEditorDialog({ provider: { ...PROVIDER, key: fullKey }, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} });
+  const inputs = walk(editor).filter((n) => n.type === 'input');
+  assert.ok(inputs.some((i) => i.props && i.props.value === fullKey && i.props.type === 'text'), 'editor input is text and prefilled with the full key');
+});
