@@ -206,7 +206,7 @@ test('one click only spends requests on models that still have no verdict', () =
     '一次都没测过的都要测');
 });
 
-test('the balance button follows what the endpoint declares', () => {
+test('the card drops the old test / balance / request buttons, keeps the balance badge', () => {
   const C = loadPanel();
   const walk = (node, into = []) => {
     if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
@@ -215,16 +215,15 @@ test('the balance button follows what the endpoint declares', () => {
     walk(node.props && node.props.children, into);
     return into;
   };
-  const button = (provider, balances) => walk(C.ProviderCard({ provider, balances }))
-    .find((node) => node.type === 'button' && node.props.children === '查余额');
-
-  const off = button({ ...PROVIDER, balance: false }, {});
-  assert.ok(off, '卡片上还有「查余额」按钮');
-  assert.equal(off.props.disabled, true, '没有余额接口时禁用');
-  assert.match(String(off.props.title), /没有余额查询接口/);
-
-  const on = button({ ...PROVIDER, balance: true }, {});
-  assert.equal(on.props.disabled, false, '有余额接口时能点');
+  const buttons = walk(C.ProviderCard({ provider: { ...PROVIDER, balance: true }, balances: {} }))
+    .filter((node) => node.type === 'button')
+    .map((node) => String(node.props.children));
+  for (const gone of ['测试', '查余额', '请求']) {
+    assert.equal(buttons.includes(gone), false, '卡片上不该再有「' + gone + '」按钮');
+  }
+  for (const kept of ['已默认', '编辑', '移除']) {
+    assert.ok(buttons.includes(kept), '卡片上保留「' + kept + '」按钮');
+  }
 
   const filled = walk(C.ProviderCard({
     provider: { ...PROVIDER, balance: true },
@@ -279,7 +278,7 @@ test('the editor carries the model tools: type chip per row, batch probe, keep v
   const nodes = walk(C.ProviderEditorDialog({ provider, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }));
   const buttons = nodes.filter((n) => n.type === 'button').map((n) => String(n.props.children));
   assert.ok(buttons.some((t) => /一键测识图/.test(t)), 'batch probe button is in the editor');
-  assert.ok(buttons.includes('重新检索'), 'refresh button is in the editor');
+  assert.ok(buttons.includes('刷新'), 'refresh button is in the editor');
   assert.ok(buttons.includes('全选') && buttons.includes('取消全选'), 'select all / clear remain');
   assert.ok(nodes.some((n) => n.type === 'span' && n.props && n.props.style && n.props.style.cursor === 'pointer' && /视觉/.test(String(n.props.children))), 'row chip shows the vision verdict');
 });
