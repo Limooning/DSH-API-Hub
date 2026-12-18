@@ -283,3 +283,21 @@ test('the editor carries the model tools: type chip per row, batch probe, keep v
   assert.ok(buttons.includes('全选') && buttons.includes('取消全选'), 'select all / clear remain');
   assert.ok(nodes.some((n) => n.type === 'span' && n.props && n.props.style && n.props.style.cursor === 'pointer' && /视觉/.test(String(n.props.children))), 'row chip shows the vision verdict');
 });
+
+test('the editor prefills the balance URL from the saved config', () => {
+  const C = loadPanel();
+  const walk = (node, into = []) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
+    if (!node || typeof node !== 'object') return into;
+    into.push(node);
+    walk(node.props && node.props.children, into);
+    return into;
+  };
+  const editor = C.ProviderEditorDialog({
+    provider: { ...PROVIDER, balance: true, balanceConfig: { url: 'https://api.example.com/v1/usage', method: 'GET' } },
+    base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {},
+  });
+  const inputs = walk(editor).filter((n) => n.type === 'input');
+  assert.ok(inputs.some((i) => i.props && i.props.value === 'https://api.example.com/v1/usage'), 'editor shows the saved balance URL');
+  assert.ok(inputs.some((i) => i.props && i.props.placeholder && String(i.props.placeholder).includes('/usage')), 'editor offers a relative balance path');
+});

@@ -1569,3 +1569,85 @@ test("a relay's balance is its limit minus its usage, and an endpoint without on
     rmSync(home, { recursive: true, force: true });
   }
 });
+// 余额在另一个域名上,只填网址就能读:常见字段自动认单位,路径前缀自动归一。
+const BALANCE_URL_TEST = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { handleRequest } from ${JSON.stringify(SERVER_URL)};
+import http from "node:http";
+import { execSync } from "node:child_process";
+const home = process.env.USERPROFILE || process.env.HOME;
+// 余额站是一个独立的服务器,和 Base URL 不同源。
+const up = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  if (req.url.startsWith("/wallet/usage")) { res.end(JSON.stringify({ balance: 12.345, unit: "USD", planName: "钱包余额" })); return; }
+  res.end(JSON.stringify({ error: "unexpected " + req.url }));
+});
+await new Promise((d) => up.listen(0, "127.0.0.1", d));
+const wallet = "http://127.0.0.1:" + up.address().port;
+mkdirSync(join(home, ".dsh", "api-hub"), { recursive: true });
+writeFileSync(join(home, "key.json"), JSON.stringify({ apiKey: "sk-test" }));
+writeFileSync(join(home, ".dsh", "api-hub", "providers.json"), JSON.stringify({
+  version: 1, defaults: { llm: null, image: null },
+  providers: [{ id: "p", name: "P", kind: "llm", enabled: true, baseURL: "http://127.0.0.1:9/v1",
+    keySource: { type: "json", path: join(home, "key.json"), jsonPath: ["apiKey"] },
+  }],
+}));
+const call = async (method, path, body) => {
+  const payload = body === undefined ? null : JSON.stringify(body);
+  const res = { code: 0, body: "", writeHead(c) { this.code = c; }, end(b) { this.body = b; } };
+  const req = { method, url: path, headers: {}, on(e, cb) { if (e === "data" && payload !== null) cb(payload); else if (e === "end") cb(); return this; } };
+  await handleRequest(req, res, "");
+  return { code: res.code, body: res.body };
+};
+const out = {};
+out.set = await call("POST", "/api/providers/update", { id: "p", balance: { url: wallet + "/wallet/usage" } });
+out.answer = await call("GET", "/api/balance?id=p");
+out.state = await call("GET", "/api/state");
+// 换成同一个地址的 base + 路径,会被截成相对 path。
+out.rel = await call("POST", "/api/providers/update", { id: "p", baseURL: wallet, balance: { url: wallet + "/wallet/usage" } });
+out.relState = await call("GET", "/api/state");
+out.answer2 = await call("GET", "/api/balance?id=p");
+// 清空网址就删掉配置,卡片回到没有余额接口。
+out.clear = await call("POST", "/api/providers/update", { id: "p", balance: null });
+out.answer3 = await call("GET", "/api/balance?id=p");
+// 预览:填一个不在库里的地址,不改注册表也能查到。
+out.preview = await call("POST", "/api/balance", { id: "p", baseURL: wallet, key: "k", balance: { url: wallet + "/wallet/usage" } });
+out.after = await call("GET", "/api/state");
+up.close();
+console.log("BALURL " + JSON.stringify(out));
+`;
+
+test("a balance URL on another host answers without an extract path, and clears cleanly", () => {
+  const { home, out } = probeInFreshHome(BALANCE_URL_TEST, "BALURL");
+  try {
+    assert.equal(out.set.code, 200);
+    const answer = JSON.parse(out.answer.body);
+    assert.equal(answer.ok, true);
+    assert.equal(answer.amount, 12.345, "没填 extract 也能从常见字段里读出余额");
+    assert.equal(answer.currency, "USD", "单位取自响应");
+    assert.equal(answer.label, "钱包余额");
+    const p = JSON.parse(out.state.body).providers[0];
+    assert.equal(p.balance, true);
+    assert.ok(p.balanceConfig.url, "状态里带得回余额配置");
+
+    // 和 Base URL 同源的写法归一成相对路径,查出来仍是同一个数。
+    const rel = JSON.parse(out.rel.body);
+    assert.equal(rel.ok, true);
+    const cfg = JSON.parse(out.relState.body).providers[0];
+    assert.equal(cfg.balanceConfig.path, "/wallet/usage");
+    assert.equal(cfg.balanceConfig.url, undefined);
+    assert.equal(JSON.parse(out.answer2.body).amount, 12.345);
+
+    const gone = JSON.parse(out.answer3.body);
+    assert.equal(gone.unsupported, true);
+    assert.equal(JSON.parse(out.after.body).providers[0].balance, false);
+
+    // 预览不改注册表,但给出同一个结果。
+    const preview = JSON.parse(out.preview.body);
+    assert.equal(preview.ok, true);
+    assert.equal(preview.amount, 12.345);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
