@@ -149,7 +149,6 @@ test('every exported component renders without throwing', () => {
     TagChip: () => C.TagChip({ tag: '生图', label: '生图 3', style: {}, onFilter() {}, onRename: async () => '' }),
     'TagChip without actions': () => C.TagChip({ tag: '生图', label: '生图', style: {} }),
     ImportModelsDialog: () => C.ImportModelsDialog({ base: 'http://127.0.0.1:1', onClose() {}, onNotice() {}, onImported() {} }),
-    ModelDialog: () => C.ModelDialog({ provider: PROVIDER, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }),
     ProviderEditorDialog: () => C.ProviderEditorDialog({ base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }),
     'ProviderEditorDialog editing a provider that never answered': () => C.ProviderEditorDialog({
       provider: { ...PROVIDER, baseURL: 'https://image.aijws.com/v1', proxy: 'http://127.0.0.1:7890', defaultModel: null, selectedModels: null, cachedModels: [] },
@@ -236,7 +235,7 @@ test('the balance button follows what the endpoint declares', () => {
   assert.match(String(filled.props.title), /已用/);
 });
 
-test('provider key shows in full on the card and prefilled in the editor', () => {
+test('the card keeps secrets and addresses off the panel; the editor prefills the full key', () => {
   const C = loadPanel();
   const walk = (node, into = []) => {
     if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
@@ -248,9 +247,39 @@ test('provider key shows in full on the card and prefilled in the editor', () =>
   const fullKey = 'sk-demo-full-key-1234567890';
   const card = C.ProviderCard({ provider: { ...PROVIDER, key: fullKey, keyMasked: 'sk-ab…cd12' }, balances: {} });
   const nodes = walk(card);
-  assert.ok(nodes.some((n) => n.type === 'span' && n.props && n.props.children === fullKey), 'card shows the full key');
-  assert.equal(nodes.some((n) => n.type === 'span' && n.props && n.props.children === PROVIDER.keyMasked), false);
+  assert.equal(nodes.some((n) => n.type === 'span' && n.props && n.props.children === fullKey), false, 'card hides the full key');
+  assert.equal(nodes.some((n) => n.type === 'span' && n.props && n.props.children === PROVIDER.keyMasked), false, 'card hides the masked key too');
+  assert.equal(nodes.some((n) => n.type === 'span' && n.props && n.props.children === PROVIDER.baseURL), false, 'card hides the base URL');
+  assert.equal(nodes.some((n) => n.type === 'button' && n.props && n.props.children === '模型'), false, 'the old 模型 button is gone');
   const editor = C.ProviderEditorDialog({ provider: { ...PROVIDER, key: fullKey }, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} });
   const inputs = walk(editor).filter((n) => n.type === 'input');
   assert.ok(inputs.some((i) => i.props && i.props.value === fullKey && i.props.type === 'text'), 'editor input is text and prefilled with the full key');
+  assert.ok(inputs.some((i) => i.props && i.props.value === PROVIDER.baseURL), 'editor input is prefilled with the base URL');
+});
+
+test('the editor carries the model tools: type chip per row, batch probe, keep verdicts', () => {
+  const C = loadPanel();
+  const walk = (node, into = []) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, into)); return into; }
+    if (!node || typeof node !== 'object') return into;
+    into.push(node);
+    walk(node.props && node.props.children, into);
+    walk(node.props && node.props.footer, into);
+    return into;
+  };
+  const provider = {
+    ...PROVIDER,
+    cachedModels: [
+      { id: 'gpt-6.2-astra', type: 'llm', types: ['llm'], contextWindow: 128000 },
+      { id: 'gpt-image-2', type: 'image', types: ['image'] },
+    ],
+    selectedModels: ['gpt-6.2-astra', 'gpt-image-2'],
+    vision: { tested: true, ok: true, model: 'gpt-6.2-astra', models: { 'gpt-6.2-astra': { ok: true, source: 'probe', probe: 2 } } },
+  };
+  const nodes = walk(C.ProviderEditorDialog({ provider, base: 'http://127.0.0.1:1', onClose() {}, onSaved() {}, onNotice() {} }));
+  const buttons = nodes.filter((n) => n.type === 'button').map((n) => String(n.props.children));
+  assert.ok(buttons.some((t) => /一键测识图/.test(t)), 'batch probe button is in the editor');
+  assert.ok(buttons.includes('重新检索'), 'refresh button is in the editor');
+  assert.ok(buttons.includes('全选') && buttons.includes('取消全选'), 'select all / clear remain');
+  assert.ok(nodes.some((n) => n.type === 'span' && n.props && n.props.style && n.props.style.cursor === 'pointer' && /视觉/.test(String(n.props.children))), 'row chip shows the vision verdict');
 });
