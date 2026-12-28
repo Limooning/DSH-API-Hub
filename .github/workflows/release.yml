@@ -55,4 +55,4 @@ jobs:
             --title "$TAG" \
             --latest \
             --generate-notes \
-            --notes 'Windows: run Setup.exe and select your installed DeepSeek Harness.exe. Requires DSH ^0.3.0-rc.1. The tgz is also available for CLI installation.' || { gh release upload "$TAG" dist/*.tgz dist/*.exe --clobber && gh release edit "$TAG" --latest; }
+            --notes 'Windows: run Setup.exe and select your installed DeepSeek Harness.exe. Supports DSH 0.3 and 0.4 (>=0.3.0-rc.1 <0.5.0-0). The tgz is also available for CLI installation.' || { gh release upload "$TAG" dist/*.tgz dist/*.exe --clobber && gh release edit "$TAG" --latest; }
