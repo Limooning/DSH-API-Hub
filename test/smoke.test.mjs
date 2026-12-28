@@ -1314,7 +1314,9 @@ test("the declared DSH range reads the same way DSH reads it", async () => {
   const current = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).engines.dsh;
   assert.equal(satisfiesRange("0.3.0-rc.1", current), true);
   assert.equal(satisfiesRange("0.3.0", current), true);
-  assert.equal(satisfiesRange("0.4.0", current), false);
+  assert.equal(satisfiesRange("0.4.0-rc.1", current), true);
+  assert.equal(satisfiesRange("0.4.0", current), true);
+  assert.equal(satisfiesRange("0.5.0-rc.1", current), false);
   assert.equal(satisfiesRange("0.2.2", current), false);
   // Caret keeps the leftmost non-zero part; tilde keeps major and minor.
   assert.equal(satisfiesRange("0.3.0", "^0.2.1"), false);
